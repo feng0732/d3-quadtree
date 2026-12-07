@@ -1,0 +1,169 @@
+==============================================================================
+SECTION 1 — TREE T CONSTRUCTION
+==============================================================================
+requested extent : [[0,0],[7,6]]  (non-square)
+actual extent()  : [[0,0],[8,8]]
+root is array?   : true  (internal node)
+
+Structure / callback-bound table in visit POP order (slot order 0→1→2→3):
+#  path    depth kind     slots[0..3]  callback bounds (x0,y0,x1,y1)  data
+1  R       0     internal I L · I      [0, 0, 8, 8]
+2  R.0     1     internal L · · L      [0, 0, 4, 4]
+3  R.0.0   2     leaf     -            [0, 0, 2, 2]   P1 @(1,1)
+4  R.0.3   2     leaf     -            [2, 2, 4, 4]   P2 @(3,3)
+5  R.1     1     leaf     -            [4, 0, 8, 4]   P3 @(6,1)
+6  R.3     1     internal L · · I      [4, 4, 8, 8]
+7  R.3.0   2     leaf     -            [4, 4, 6, 6]   P5 @(4,4)
+8  R.3.3   2     internal L · · L      [6, 6, 8, 8]
+9  R.3.3.0 3     leaf     -            [6, 6, 7, 7]   P4 @(6,6)
+10 R.3.3.3 3     leaf     -            [7, 7, 8, 8]   P7 @(7,7)
+
+ASCII structure (· = empty quadrant slot, never receives a callback):
+R internal [0, 0, 8, 8]
+├─[0] C internal [0,0,4,4]  slots: [0]=P1 leaf [0,0,2,2]; [1]=·; [2]=·; [3]=P2 leaf [2,2,4,4]
+├─[1] P3 leaf   [4,0,8,4]  point (6,1)
+├─[2] · EMPTY              (no node, no callback)
+└─[3] A internal [4,4,8,8] slots: [0]=P5 leaf [4,4,6,6] (4,4); [1]=·; [2]=·; [3]=B internal [6,6,8,8]
+                                B slots: [0]=P4 leaf [6,6,7,7] (6,6); [1]=·; [2]=·; [3]=P7 leaf [7,7,8,8] (7,7)
+
+Stack events (line-for-line algorithm of src/visit.js; PUSH order is source order):
+  POP #1 callback bounds [0, 0, 8, 8] node=INTERNAL
+      PUSH slot[3] bounds [4, 4, 8, 8] -> INTERNAL
+      skip  slot[2] = undefined (empty quadrant)
+      PUSH slot[1] bounds [4, 0, 8, 4] -> P3
+      PUSH slot[0] bounds [0, 0, 4, 4] -> INTERNAL
+  POP #2 callback bounds [0, 0, 4, 4] node=INTERNAL
+      PUSH slot[3] bounds [2, 2, 4, 4] -> P2
+      skip  slot[2] = undefined (empty quadrant)
+      skip  slot[1] = undefined (empty quadrant)
+      PUSH slot[0] bounds [0, 0, 2, 2] -> P1
+  POP #3 callback bounds [0, 0, 2, 2] node=P1
+  POP #4 callback bounds [2, 2, 4, 4] node=P2
+  POP #5 callback bounds [4, 0, 8, 4] node=P3
+  POP #6 callback bounds [4, 4, 8, 8] node=INTERNAL
+      PUSH slot[3] bounds [6, 6, 8, 8] -> INTERNAL
+      skip  slot[2] = undefined (empty quadrant)
+      skip  slot[1] = undefined (empty quadrant)
+      PUSH slot[0] bounds [4, 4, 6, 6] -> P5
+  POP #7 callback bounds [4, 4, 6, 6] node=P5
+  POP #8 callback bounds [6, 6, 8, 8] node=INTERNAL
+      PUSH slot[3] bounds [7, 7, 8, 8] -> P7
+      skip  slot[2] = undefined (empty quadrant)
+      skip  slot[1] = undefined (empty quadrant)
+      PUSH slot[0] bounds [6, 6, 7, 7] -> P4
+  POP #9 callback bounds [6, 6, 7, 7] node=P4
+  POP #10 callback bounds [7, 7, 8, 8] node=P7
+
+==============================================================================
+SECTION 2 — HOVER H1: cursor (2.5,2.5), radius r=1, SOUND strict AABB prune
+==============================================================================
+radius AABB box = [1.5, 1.5, 3.5, 3.5]
+#  callback nodeinternal? bounds                prune?  decision / reason
+1  INTERNAL  yes       [0, 0, 8, 8]          return false -> push slots 3,2,1,0 (present only); overlaps AABB
+2  INTERNAL  yes       [0, 0, 4, 4]          return false -> push slots 3,2,1,0 (present only); overlaps AABB
+3  P1        no        [0, 0, 2, 2]          return false -> leaf tested by distance; overlaps AABB
+4  P2        no        [2, 2, 4, 4]          return false -> leaf tested by distance; overlaps AABB
+5  P3        no        [4, 0, 8, 4]          RETURN true  -> leaf (no children); cell strictly disjoint from radius AABB
+6  INTERNAL  yes       [4, 4, 8, 8]          RETURN true  -> SKIP all children; cell strictly disjoint from radius AABB
+
+Callbacks fired with pruning : 6 (full unpruned tree has 10 nodes)
+Pruned internal cell [4, 4, 8, 8]: subtree points = ["P5","P4","P7"]
+
+Ground-truth candidates (no pruning, radial d<=r) : ["P2"]
+Pruned   candidates (strict sound prune)           : ["P2"]
+Candidate sets equal? true
+Callback invocations avoided by pruning            : 4 (the whole A subtree below the pruned A callback: B + P5 + P4 + P7)
+
+==============================================================================
+SECTION 2B — OFFICIAL test/visit-test.js PRUNING SCENARIO (return x0 > 0)
+==============================================================================
+extent() = [[0,0],[1024,1024]]
+1  R       internal L · · I      [0, 0, 1024, 1024]   
+2  R.0     leaf     -            [0, 0, 512, 512]   point=[100,100]
+3  R.3     internal L · · L      [512, 512, 1024, 1024]   
+4  R.3.0   leaf     -            [512, 512, 768, 768]   point=[700,700]
+5  R.3.3   leaf     -            [768, 768, 1024, 1024]   point=[800,800]
+pruned trace (callback returns x0 > 0):
+  [0,0,1024,1024]
+  [0,0,512,512]
+  [512,512,1024,1024]
+matches test/visit-test.js expected trace: true
+
+==============================================================================
+SECTION 3 — TANGENCY TREE U: inclusive hover RECTANGLE W=[0,0,2,2]
+==============================================================================
+actual extent() = [[0,0],[4,4]] (requested [[0,0],[3,3]])
+1  R       internal I L · L      [0, 0, 4, 4]
+2  R.0     internal L · · L      [0, 0, 2, 2]
+3  R.0.0   leaf     -            [0, 0, 1, 1]   A @(0,0)
+4  R.0.3   leaf     -            [1, 1, 2, 2]   B @(1,1)
+5  R.1     leaf     -            [2, 0, 4, 2]   T @(2,1)
+6  R.3     leaf     -            [2, 2, 4, 4]   F @(3,3)
+
+Selection rule: inclusive point-in-rect [0, 0, 2, 2]
+Full visit candidates                 : ["A","B","T"]
+Strict (find.js-style) prune candidates: ["A","B","T"]  equal=true
+Non-strict (<=,>= tangent=disjoint)    : ["A","B"]  equal=false
+
+Trace for NON-STRICT prune (note R[1] cell [2,0,4,2] touches W at x=2):
+1  INTERNAL  [0, 0, 4, 4]          visited
+2  INTERNAL  [0, 0, 2, 2]          visited
+3  A         [0, 0, 1, 1]          visited
+4  B         [1, 1, 2, 2]          visited
+5  T         [2, 0, 4, 2]          RETURN true -> subtree skipped
+6  F         [2, 2, 4, 4]          RETURN true -> subtree skipped
+
+Predicate truth table for tangent cell C=[2,0,4,2] vs W=[0,0,2,2]:
+  strict reject clauses (src/find.js):  C.x0(2) > W.x1(2) -> false;  C.x1(4) < W.x0(0) -> false;  C.y0(0) > W.y1(2) -> false;  C.y1(2) < W.y0(0) -> false  => rejected=false (tangent VISITED)
+  non-strict variant:                   C.x0(2) >= W.x1(2) -> true  => pruned=true (tangent SKIPPED; T=(2,1) lost)
+
+==============================================================================
+SECTION 4 — UNSOUND prune on T: cursor H=(2,2), radius r=2, prune = 'cell contains cursor'
+==============================================================================
+Ground-truth radial candidates d<=2 : ["P1","P2"]
+Containment-pruned candidates       : ["P2"]
+Lost candidates                     : ["P1"]
+1  INTERNAL  [0, 0, 8, 8]          visited
+2  INTERNAL  [0, 0, 4, 4]          visited
+3  P1        [0, 0, 2, 2]          RETURN true -> skipped
+4  P2        [2, 2, 4, 4]          visited
+5  P3        [4, 0, 8, 4]          RETURN true -> skipped
+6  INTERNAL  [4, 4, 8, 8]          RETURN true -> skipped
+Key: P1=(1,1) lives in leaf cell [0,0,2,2]; cursor (2,2) is that cell's top-right
+corner; half-open test 'x0<=hx<x1' gives 2<2 = false, so the cell is pruned even
+though P1 is at distance sqrt(2) <= 2 from the cursor.
+
+==============================================================================
+SECTION 5 — RANDOMIZED SWEEP (300 probes per tree, deterministic seed)
+==============================================================================
+Tree T (world 8x8, 6 points):
+  sound strict prune  : candidate-set mismatches vs full visit = 0/300
+  containment prune    : mismatches=79/300, probes with lost candidates=79, ids ever lost=["P1","P2","P3","P4","P5","P7"]
+  non-strict AABB prune: mismatches=0/300, probes with lost candidates=0, ids ever lost=[]
+Tree U (world 4x4, 4 points):
+  sound strict prune  : candidate-set mismatches vs full visit = 0/300
+  containment prune    : mismatches=126/300, probes with lost candidates=126, ids ever lost=["A","B","F","T"]
+  non-strict AABB prune: mismatches=0/300, probes with lost candidates=0, ids ever lost=[]
+
+==============================================================================
+SECTION 6 — EXTENT NORMALIZATION: non-square inputs and tangent corners
+==============================================================================
+extent([[0,0],[7,6]])                                -> [[0,0],[8,8]]  side=8 x 8 square=true
+extent([[0,0],[1920,1080]])                          -> [[0,0],[2048,2048]]  side=2048 x 2048 square=true
+extent([[10,20],[100,80]])                           -> [[10,20],[138,148]]  side=128 x 128 square=true
+extent([[-100,-50],[1920,1080]])                     -> [[-100,-50],[1948,1998]]  side=2048 x 2048 square=true
+extent([[0,0],[1,1]])  (corner exactly on high edge) -> [[0,0],[2,2]]  side=2 x 2 square=true
+extent([[0,0],[0.999,0.999]]) (corner inside high edge) -> [[0,0],[1,1]]  side=1 x 1 square=true
+quadtree([[0,0],[1920,1080]]) (addAll auto-cover)    -> [[0,0],[2048,2048]]  (same squaring path)
+
+Insertion/cover boundary facts (why reported cells always contain data):
+  quadtree().add([500.7,500.3]) extent = [[500,500],[501,501]];
+    sole callback (root is a leaf) bounds=[500, 500, 501, 501] data=[500.7,500.3] -> point inside its unit floor-cell
+  after extent([[0,0],[100,100]]) extent = [[0,0],[128,128]] (corner 100 sits on high edge -> squared to 128)
+  after .add([500,500]) the exported add() first calls cover(x,y) (src/add.js:4); extent now = [[0,0],[512,512]]
+    root leaf callback bounds=[0, 0, 512, 512] data=[500,500] -> cover grew the square to contain the point
+  => Public add/addAll paths cover all inserted points first; visit boundaries are subdivision cells (often much
+     larger than the point), never tight point bounds. A consumer that builds its OWN tree via raw internals or
+     assumes the requested rectangular extent equals the callback root bounds can violate this invariant.
+
+DONE.
