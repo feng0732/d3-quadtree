@@ -1,0 +1,55 @@
+==============================================================
+ d3-quadtree find() tie-break / max-radius / NaN-accessor
+==============================================================
+
+[S1] exact boundary: two equidistant points at distance 5, radius=5
+  extent = [[3,3],[5,5]]  (midpoint 4,4)
+  root   = [0:∅ | 1:{P(4,3)} | 2:{Q(3,4)} | 3:∅]
+  find(0,0,5)        -> undefined   leaf-order: P(4,3) > Q(3,4)
+  find(0,0,5+1e-9)  -> P(4,3)   leaf-order: P(4,3) > Q(3,4)
+  find(0,0) [no r]  -> P(4,3)   leaf-order: P(4,3) > Q(3,4)
+    assert OK: radius === tie distance excludes BOTH boundary candidates (undefined)
+    assert OK: radius strictly greater than tie distance keeps first-visited tie winner P
+    assert OK: no radius: first-visited tie candidate P wins, Q is tie-rejected
+    assert OK: S1 deterministic across repeated calls
+
+[S2] same tree, same tie pair, query moves on the bisector -> winner flips
+  extent = [[0,0],[4,4]]  (midpoint 2,2)
+  root   = [0:∅ | 1:∅ | 2:{A(0,3)} | 3:{B(3,2)}]
+  Q=(1,1) d2(A)=5 d2(B)=5 mask=0 -> winner A(0,3)   leaf-order: A(0,3) > B(3,2)
+  Q=(2,4) d2(A)=5 d2(B)=5 mask=3 -> winner B(3,2)   leaf-order: B(3,2) > A(0,3)
+    assert OK: Q1=(1,1): traversal reaches A (cell 2) before B (cell 3)
+    assert OK: Q2=(2,4): closest-first swap puts B (cell 3) first
+    assert OK: S2 replay is deterministic for each fixed query
+    assert OK: S2 flip is unchanged when an explicit generous max radius is set
+
+[S3] coincident candidates: only the chain head is evaluated
+  insert [first, second] root chain: {second → first}  data() order: second → first
+  find(0,0) -> second (head = last inserted)
+  insert [second, first] root chain: {first → second}
+  find(0,0) -> first (insertion order reversed -> winner flips)
+  coincident point, find(0,0,0)      -> undefined (radius 0 strict)
+  coincident point, find(0,0,1e-12) -> origin
+    assert OK: coincident tie winner = last inserted (chain head)
+    assert OK: reversing insertion order reverses the coincident winner
+    assert OK: radius=0 excludes even a point exactly at the query origin
+    assert OK: tiny positive radius accepts the origin-coincident point
+
+[S4] accessor returns non-finite values
+  NaN accessor, sole candidate, find(0,0,10) -> undefined (no throw)
+    assert OK: NaN accessor candidate is silently skipped -> undefined
+  +Inf accessor, find(0,0,10) -> undefined  | find(0,0) -> undefined
+    assert OK: Infinity d2 fails strict comparison even when radius is Infinity
+  all-NaN accessor, 4-leaf tree, find(0.5,0.5) -> undefined; leaf accessor calls = 4 (full traversal)
+    assert OK: all-NaN accessor => undefined and every leaf visited (no pruning tightening)
+  mixed [NaN 'bad' @(1,0), valid 'good' @(0,0)] find(0,0,10) -> good
+    assert OK: non-finite candidate is skipped; valid nearest is returned
+    assert OK: tree state is not corrupted by the NaN query
+  throwing accessor -> caller observes exception: accessor-boom
+    assert OK: a throwing accessor propagates (find has no try/catch)
+  find(NaN,NaN) on 4-leaf tree -> undefined; leaf calls = 4 (pruning disabled by NaN)
+    assert OK: NaN query args disable pruning and return undefined after full scan
+
+==============================================================
+ ALL CHECKS PASSED
+==============================================================
